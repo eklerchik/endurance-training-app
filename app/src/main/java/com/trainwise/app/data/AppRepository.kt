@@ -22,20 +22,23 @@ class AppRepository(context: Context) {
         return parsed
     }
     fun clearSnapshot(): AppState {
+        val clean = load().copy(baselineHrv=null, baselineRestingHr=null, baselineSleepHours=null,
+            todayHrv=null, todayRestingHr=null, todaySleepHours=null, todayBodyBattery=null, todayStress=null)
         check(prefs.edit().remove("garmin-snapshot-v1").commit())
+        save(clean)
         return load()
     }
     fun save(s: AppState) {
         val o = JSONObject(prefs.getString(key, null)?.let { runCatching { JSONObject(it) }.getOrNull() }?.toString() ?: "{}")
         o.put("schemaVersion", s.schemaVersion)
-        o.put("baselineHrv", s.baselineHrv ?: JSONObject.NULL)
-        o.put("baselineRestingHr", s.baselineRestingHr ?: JSONObject.NULL)
-        o.put("baselineSleepHours", s.baselineSleepHours ?: JSONObject.NULL)
-        o.put("todayHrv", s.todayHrv ?: JSONObject.NULL)
-        o.put("todayRestingHr", s.todayRestingHr ?: JSONObject.NULL)
-        o.put("todaySleepHours", s.todaySleepHours ?: JSONObject.NULL)
-        o.put("todayBodyBattery", s.todayBodyBattery ?: JSONObject.NULL)
-        o.put("todayStress", s.todayStress ?: JSONObject.NULL)
+        o.remove("baselineHrv")
+        o.remove("baselineRestingHr")
+        o.remove("baselineSleepHours")
+        o.remove("todayHrv")
+        o.remove("todayRestingHr")
+        o.remove("todaySleepHours")
+        o.remove("todayBodyBattery")
+        o.remove("todayStress")
         o.put("checkIn", JSONObject().apply {
             put("fatigue", s.checkIn.fatigue); put("legs", s.checkIn.legs); put("pain", s.checkIn.pain)
             put("motivation", s.checkIn.motivation); put("note", s.checkIn.note)

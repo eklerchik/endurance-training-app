@@ -64,7 +64,7 @@ private class Controller(private val repo:AppRepository){
 @Composable private fun TodayScreen(s:AppState){
     val plan=Planner.plan(s); val score=Planner.recoveryScore(s); val day=s.daily.lastOrNull(); val today=plan.find{it.date==LocalDate.now()}?:plan.first()
     LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-        item{CardBox("Готовность сегодня"){Text(score?.let{"$it / 100"} ?: "Нет данных",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold);Text(if(score==null)"План предварительный: нет полных свежих данных. Проверь самочувствие." else if(score>=75)"Восстановление достаточное. Не добавляем интенсивность." else if(score>=55)"Оставляем лёгкую работу." else "Сократить объём или отдых.")}}
+        item{CardBox("Ориентировочная готовность"){Text(score?.let{"$it / 100"} ?: "Нет данных",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold);Text(if(score==null)"План предварительный: нет полных свежих данных. Проверь самочувствие." else if(score>=75)"Восстановление достаточное. Не добавляем интенсивность." else if(score>=55)"Оставляем лёгкую работу." else "Сократить объём или отдых.")}}
         item{CardBox("Сегодня по плану"){Text(today.title,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);Text(today.durationLabel+" · "+today.intensity);Text(today.purpose)}}
         item{CardBox("Восстановление"){Text(day?.let{"Garmin · ${it.date}" + if(it.partial)" · неполный день" else ""} ?: "Нет импортированных данных",style=MaterialTheme.typography.labelMedium)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Metric("HRV",day?.hrv?.let{"$it мс"} ?: "—");Metric("Пульс покоя",day?.restingHr?.toString() ?: "—")}
@@ -75,9 +75,12 @@ private class Controller(private val repo:AppRepository){
 }
 @Composable private fun WeekScreen(s:AppState){
     val plan=Planner.plan(s); val km=Planner.weeklyKmRange(s,plan); val minutes=plan.filter{it.type.startsWith("Бег")}.sumOf{it.minutes}
+    val actual=s.workouts.filter{it.date>=plan.first().date.toString() && it.date<=plan.last().date.toString()}
+    val actualKm=actual.filter{it.type=="run"}.sumOf{it.distanceKm ?: 0.0}
     LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
         item{CardBox("Неделя"){Text("Объём ${s.trainingBlock.weeklyVolumePct}% · минимум бега ${s.trainingBlock.minRunMinutes} мин");Text("≈ ${km.third} км (${km.first}–${km.second}) · ${(minutes/60.0*10).roundToInt()/10.0} ч");if(Planner.recoveryScore(s)==null)Text("Предварительный план без данных восстановления.")}}
-        items(plan){p->CardBox("${p.date.dayOfWeek.name.lowercase().replaceFirstChar{it.uppercase()}} · ${p.date.dayOfMonth}.${p.date.monthValue}"){Text(p.title,fontWeight=FontWeight.Bold);Text(p.durationLabel+" · "+p.intensity);Text(p.purpose,style=MaterialTheme.typography.bodySmall)}}
+        if(s.snapshotDate!=null)item{CardBox("Фактически выполнено · Garmin"){Text(String.format(Locale.US,"%.2f км бега · %d тренировок",actualKm,actual.size));Text("Данные до ${s.snapshotDate}",style=MaterialTheme.typography.labelSmall)}}
+        items(plan){p->CardBox("${p.date.dayOfWeek.name.lowercase().replaceFirstChar{it.uppercase()}} · ${p.date.dayOfMonth}.${p.date.monthValue}"){Text(p.title,fontWeight=FontWeight.Bold);Text(p.durationLabel+" · "+p.intensity);Text(p.purpose,style=MaterialTheme.typography.bodySmall);actual.filter{it.date==p.date.toString()}.forEach{w->Text("Факт · ${w.title} · ${w.minutes.roundToInt()} мин",color=MaterialTheme.colorScheme.secondary,style=MaterialTheme.typography.bodySmall)}}}
     }
 }
 @Composable private fun CheckInScreen(s:AppState,onSave:(CheckIn)->Unit){
@@ -116,7 +119,7 @@ private class Controller(private val repo:AppRepository){
         CardBox("Что хорошо"){a.good.forEach{Text("• $it")}}
         CardBox("Что поправить"){a.fix.forEach{Text("• $it")}}
         CardBox("Следующая похожая тренировка"){a.next.forEach{Text("• $it")}}
-        CardBox("Реакция на следующий день"){Text(a.reaction)}
+        CardBox("Реакция на следующий день"){Text(a.reaction);Text("Сравнение с днём тренировки; не доказательство причинной связи.",style=MaterialTheme.typography.bodySmall)}
         CardBox("Метрики Garmin"){Text("Training Effect: ${w.trainingEffect ?: "—"} · RPE: ${w.rpe ?: "—"}");Text("Нагрузка: ${w.trainingLoad?.let{String.format(Locale.US,"%.1f",it)} ?: "—"}");Text("Дрейф: ${w.hrDriftPct ?: "—"} · каденс: ${w.cadenceSpm ?: "—"}");Text("Insights derived in part from Garmin device-sourced data.",style=MaterialTheme.typography.labelSmall)}
     }
 }
