@@ -85,3 +85,7 @@ Until these secrets are configured, normal debug builds can still run. Tagged re
 ## Data architecture
 
 User settings and synced training data belong on the device or in a future protected backend. They are not part of the source tree or Git history.
+
+## Offline Garmin snapshot import (0.16.0)
+
+Live Garmin authentication is not implemented yet. In Data, open a personal JSON snapshot with the Android system file picker. The file stays in app-private storage, replaces the previous snapshot, and does not overwrite settings or race entries. No personal snapshot may be committed. Historical data are not treated as current readiness. Garmin-derived details can differ from edited activity summaries; missing measurements remain absent.

@@ -1,6 +1,10 @@
 package com.trainwise.app.ui
 
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
+import java.util.Locale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,6 +31,8 @@ private enum class Screen(val label:String){ TODAY("Сегодня"), WEEK("Не
 private class Controller(private val repo:AppRepository){
     var state by mutableStateOf(repo.load()); private set
     fun update(v:AppState){state=v;repo.save(v)}
+    fun importSnapshot(raw:String){state=repo.importSnapshot(raw)}
+    fun clearSnapshot(){state=repo.clearSnapshot()}
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun TrainwiseApp(){
@@ -50,17 +56,21 @@ private class Controller(private val repo:AppRepository){
         Screen.CHECKIN->CheckInScreen(c.state){c.update(c.state.copy(checkIn=it));Toast.makeText(context,"Check-in сохранён",Toast.LENGTH_SHORT).show()}
         Screen.GOALS->GoalsScreen(c.state){c.update(it);Toast.makeText(context,"Настройки сохранены",Toast.LENGTH_SHORT).show()}
         Screen.RACES->RacesScreen(c.state,{c.update(c.state.copy(races=c.state.races+it))},{id->c.update(c.state.copy(races=c.state.races.filterNot{it.id==id}))})
-        Screen.DATA->DataScreen()
+        Screen.DATA->DataScreen(c)
     } } }
 }
 @Composable private fun CardBox(title:String,content:@Composable ColumnScope.()->Unit){ Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=Color.White)){Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){Text(title,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleMedium);content()}} }
 @Composable private fun Metric(label:String,value:String){Column{Text(label,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant);Text(value,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleLarge)}}
 @Composable private fun TodayScreen(s:AppState){
-    val plan=Planner.plan(s); val score=Planner.recoveryScore(s); val today=plan.find{it.date==LocalDate.now()}?:plan.first()
+    val plan=Planner.plan(s); val score=Planner.recoveryScore(s); val day=s.daily.lastOrNull(); val today=plan.find{it.date==LocalDate.now()}?:plan.first()
     LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-        item{CardBox("Готовность сегодня"){Text(score?.let{"$it / 100"} ?: "Нет данных",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold);Text(if(score==null)"План предварительный. Garmin пока не подключён; проверь самочувствие." else if(score>=75)"Восстановление достаточное. Не добавляем интенсивность." else if(score>=55)"Оставляем лёгкую работу." else "Сократить объём или отдых.")}}
+        item{CardBox("Готовность сегодня"){Text(score?.let{"$it / 100"} ?: "Нет данных",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold);Text(if(score==null)"План предварительный: нет полных свежих данных. Проверь самочувствие." else if(score>=75)"Восстановление достаточное. Не добавляем интенсивность." else if(score>=55)"Оставляем лёгкую работу." else "Сократить объём или отдых.")}}
         item{CardBox("Сегодня по плану"){Text(today.title,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);Text(today.durationLabel+" · "+today.intensity);Text(today.purpose)}}
-        item{CardBox("Восстановление"){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Metric("HRV",s.todayHrv?.let{"$it мс"} ?: "—");Metric("Пульс покоя",s.todayRestingHr?.toString() ?: "—")};Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Metric("Сон",s.todaySleepHours?.let{"$it ч"} ?: "—");Metric("Body Battery",s.todayBodyBattery?.toString() ?: "—")}}}
+        item{CardBox("Восстановление"){Text(day?.let{"Garmin · ${it.date}" + if(it.partial)" · неполный день" else ""} ?: "Нет импортированных данных",style=MaterialTheme.typography.labelMedium)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Metric("HRV",day?.hrv?.let{"$it мс"} ?: "—");Metric("Пульс покоя",day?.restingHr?.toString() ?: "—")}
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Metric("Сон",day?.sleepSeconds?.let{String.format(Locale.US,"%.1f ч",it/3600.0)} ?: "—");Metric("Body Battery max",day?.bodyBatteryHigh?.toString() ?: "—")}
+            day?.bodyBatterySample?.let{Text("Последнее измерение: $it · ${day.bodyBatterySampleLocal ?: "время не указано"}")}
+            Text("Источник: Garmin. Импортированный снимок, не live-синхронизация.",style=MaterialTheme.typography.bodySmall)}}
     }
 }
 @Composable private fun WeekScreen(s:AppState){
@@ -98,12 +108,55 @@ private class Controller(private val repo:AppRepository){
     var selected by remember(s.workouts){mutableStateOf(s.workouts.first().id)};val w=s.workouts.find{it.id==selected}?:s.workouts.first();val a=WorkoutAnalyzer.analyze(w)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         Text("Анализ тренировки",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
-        s.workouts.forEach{x->FilterChip(selected=x.id==selected,onClick={selected=x.id},label={Text("${x.date} · ${x.title}")})}
-        CardBox(w.title){Text(a.verdict,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){w.distanceKm?.let{Metric("Дистанция","$it км")};Metric("Длительность","${w.minutes.roundToInt()} мин")};w.avgPace?.let{Text("Темп $it")};if(w.avgHr!=null)Text("Пульс ${w.avgHr} / ${w.maxHr ?: "—"}")}
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            s.workouts.forEach{x->FilterChip(selected=x.id==selected,onClick={selected=x.id},label={Text("${x.date.takeLast(5)} · ${x.title}")})}
+        }
+        CardBox(w.title){Text("${w.date} · Garmin ${w.device}",style=MaterialTheme.typography.labelMedium);Text(a.verdict,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){w.distanceKm?.let{Metric("Дистанция","$it км")};Metric("Длительность","${w.minutes.roundToInt()} мин")};w.avgPace?.let{Text("Темп $it")};if(w.avgHr!=null)Text("Пульс ${w.avgHr} / ${w.maxHr ?: "—"}")}
+        w.detailNote?.let{CardBox("Источник метрик"){Text(it)}}
         CardBox("Что хорошо"){a.good.forEach{Text("• $it")}}
         CardBox("Что поправить"){a.fix.forEach{Text("• $it")}}
         CardBox("Следующая похожая тренировка"){a.next.forEach{Text("• $it")}}
         CardBox("Реакция на следующий день"){Text(a.reaction)}
+        CardBox("Метрики Garmin"){Text("Training Effect: ${w.trainingEffect ?: "—"} · RPE: ${w.rpe ?: "—"}");Text("Нагрузка: ${w.trainingLoad?.let{String.format(Locale.US,"%.1f",it)} ?: "—"}");Text("Дрейф: ${w.hrDriftPct ?: "—"} · каденс: ${w.cadenceSpm ?: "—"}");Text("Insights derived in part from Garmin device-sourced data.",style=MaterialTheme.typography.labelSmall)}
     }
 }
-@Composable private fun DataScreen(){Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){CardBox("Garmin"){Text("Не подключён. Интеграция Personal API ещё не загружена в проект.");Text("Персональные данные и ключи не входят в исходный код.")};CardBox("Версия"){Text("Trainwise Android 0.15.0");Text("Kotlin + Jetpack Compose. Не WebView.")}}}
+@Composable private fun DataScreen(c:Controller){
+    val context=LocalContext.current
+    var status by remember { mutableStateOf("") }
+    var confirmClear by remember { mutableStateOf(false) }
+    val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){ uri ->
+        if(uri!=null){
+            status=runCatching {
+                val raw=context.contentResolver.openInputStream(uri)?.use { input ->
+                    val bytes=java.io.ByteArrayOutputStream()
+                    val buffer=ByteArray(8192)
+                    while(true){
+                        val count=input.read(buffer)
+                        if(count<0) break
+                        require(bytes.size()+count<=2_000_000)
+                        bytes.write(buffer,0,count)
+                    }
+                    bytes.toString("UTF-8")
+                } ?: error("Could not open file")
+                c.importSnapshot(raw)
+                "Импортировано: ${c.state.workouts.size} тренировок, ${c.state.daily.size} дней."
+            }.getOrElse{"Не удалось импортировать файл. Проверь формат и дату. Предыдущий снимок сохранён."}
+        }
+    }
+    if(confirmClear) AlertDialog(onDismissRequest={confirmClear=false},title={Text("Удалить снимок Garmin?")},
+        text={Text("Тренировки и показатели восстановления из импорта будут удалены. Цели, настройки и забеги сохранятся.")},
+        confirmButton={TextButton(onClick={confirmClear=false;runCatching{c.clearSnapshot()}.onSuccess{status="Снимок удалён."}.onFailure{status="Не удалось удалить снимок."}}){Text("Удалить")}},
+        dismissButton={TextButton(onClick={confirmClear=false}){Text("Отмена")}})
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+        CardBox("Garmin · offline"){
+            Text(if(c.state.snapshotDate==null)"Нет импортированных данных" else "Снимок до ${c.state.snapshotDate}")
+            Text("${c.state.workouts.size} тренировок · ${c.state.daily.size} дней")
+            Text("Прямая синхронизация пока не подключена. Импорт хранится только на устройстве.")
+            Button(onClick={picker.launch(arrayOf("application/json","text/plain","application/octet-stream","*/*"))},modifier=Modifier.fillMaxWidth()){Text("Импортировать JSON Garmin")}
+            if(c.state.snapshotDate!=null)TextButton(onClick={confirmClear=true}){Text("Удалить импортированные данные")}
+            if(status.isNotBlank())Text(status)
+            if(c.state.snapshotDate!=null)Text("Insights derived in part from Garmin device-sourced data.",style=MaterialTheme.typography.labelSmall)
+        }
+        CardBox("Версия"){Text("Trainwise Android 0.16.0");Text("Kotlin + Jetpack Compose")}
+    }
+}

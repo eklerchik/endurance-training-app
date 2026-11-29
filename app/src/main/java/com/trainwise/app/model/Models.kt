@@ -19,17 +19,24 @@ data class Workout(
     val cadenceSpm: Int? = null, val rpe: Int? = null, val trainingEffect: Double? = null,
     val trainingLoad: Double? = null, val highHrPct: Double? = null, val highHrThreshold: Int? = null,
     val weeklyRunKm: Double? = null, val totalReps: Int? = null,
-    val recoveryBefore: Recovery? = null, val recoveryNextDay: Recovery? = null
+    val recoveryBefore: Recovery? = null, val recoveryNextDay: Recovery? = null,
+    val device: String = "", val detailNote: String? = null
+)
+data class HealthDay(
+    val date: String, val hrv: Int?, val restingHr: Int?, val sleepScore: Int?, val sleepSeconds: Int?,
+    val stress: Int?, val bodyBatteryHigh: Int?, val bodyBatteryLow: Int?,
+    val bodyBatterySample: Int?, val bodyBatterySampleLocal: String?, val partial: Boolean
 )
 data class TrendPoint(val label: String, val load: Int, val recovery: Int)
 data class AppState(
-    val schemaVersion: Int = 15,
+    val schemaVersion: Int = 16,
     val baselineHrv: Int? = null, val baselineRestingHr: Int? = null, val baselineSleepHours: Double? = null,
     val todayHrv: Int? = null, val todayRestingHr: Int? = null, val todaySleepHours: Double? = null,
     val todayBodyBattery: Int? = null, val todayStress: Int? = null,
     val checkIn: CheckIn = CheckIn(), val trainingBlock: TrainingBlock = TrainingBlock(),
     val goal: Goal = Goal(), val races: List<Race> = emptyList(),
-    val workouts: List<Workout> = emptyList(), val trend: List<TrendPoint> = emptyList()
+    val workouts: List<Workout> = emptyList(), val trend: List<TrendPoint> = emptyList(),
+    val daily: List<HealthDay> = emptyList(), val snapshotDate: String? = null
 )
 data class PlannedSession(
     val date: LocalDate, val type: String, val title: String, val minutes: Int,

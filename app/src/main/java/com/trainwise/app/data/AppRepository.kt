@@ -8,8 +8,22 @@ class AppRepository(context: Context) {
     private val prefs = context.getSharedPreferences("trainwise-native", Context.MODE_PRIVATE)
     private val key = "state-v14"
     fun load(): AppState {
-        val raw = prefs.getString(key, null) ?: return AppState()
-        return runCatching { fromJson(JSONObject(raw)) }.getOrElse { AppState() }
+        val base = prefs.getString(key, null)?.let { runCatching { fromJson(JSONObject(it)) }.getOrNull() } ?: AppState()
+        val clean = base.copy(baselineHrv=null, baselineRestingHr=null, baselineSleepHours=null,
+            todayHrv=null, todayRestingHr=null, todaySleepHours=null, todayBodyBattery=null, todayStress=null)
+        return prefs.getString("garmin-snapshot-v1", null)?.let {
+            runCatching { GarminSnapshot.apply(it, clean) }.getOrNull()
+        } ?: clean
+    }
+    fun importSnapshot(raw: String): AppState {
+        require(raw.toByteArray(Charsets.UTF_8).size <= 2_000_000)
+        val parsed = GarminSnapshot.apply(raw, load())
+        check(prefs.edit().putString("garmin-snapshot-v1",raw).commit())
+        return parsed
+    }
+    fun clearSnapshot(): AppState {
+        check(prefs.edit().remove("garmin-snapshot-v1").commit())
+        return load()
     }
     fun save(s: AppState) {
         val o = JSONObject(prefs.getString(key, null)?.let { runCatching { JSONObject(it) }.getOrNull() }?.toString() ?: "{}")
