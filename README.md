@@ -89,3 +89,7 @@ User settings and synced training data belong on the device or in a future prote
 ## Offline Garmin snapshot import (0.16.0)
 
 Live Garmin authentication is not implemented yet. In Data, open a personal JSON snapshot with the Android system file picker. The file stays in app-private storage, replaces the previous snapshot, and does not overwrite settings or race entries. No personal snapshot may be committed. Historical data are not treated as current readiness. Garmin-derived details can differ from edited activity summaries; missing measurements remain absent.
+
+## 0.17.0 — Clean Athletic redesign
+
+Four main tabs: Home, Plan, Activities and Progress. Settings and check-in are secondary screens. Light and dark palettes follow Android system settings. Weekly actuals, activity detail pages and charts use only imported Garmin snapshots; missing metrics are shown as missing. The application ID and local storage keys are unchanged. The working title remains Trainwise until a new name is selected.

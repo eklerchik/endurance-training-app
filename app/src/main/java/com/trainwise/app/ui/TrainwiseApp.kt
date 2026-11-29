@@ -1,6 +1,8 @@
 package com.trainwise.app.ui
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
@@ -27,61 +29,75 @@ import java.time.LocalDate
 import java.util.UUID
 import kotlin.math.roundToInt
 
-private enum class Screen(val label:String){ TODAY("Сегодня"), WEEK("Неделя"), ANALYSIS("Анализ"), CHECKIN("Check-in"), GOALS("Цели"), RACES("Забеги"), DATA("Данные") }
+private enum class Screen(val label:String,val glyph:String){
+    TODAY("Главная","home"), WEEK("План","calendar"), ANALYSIS("Активности","activity"),
+    PROGRESS("Прогресс","chart"), SETTINGS("Настройки","settings"),
+    CHECKIN("Самочувствие","heart"), GOALS("Тренировочный блок","calendar"),
+    RACES("Забеги","flag"), DATA("Данные Garmin","download")
+}
 private class Controller(private val repo:AppRepository){
     var state by mutableStateOf(repo.load()); private set
     fun update(v:AppState){state=v;repo.save(v)}
     fun importSnapshot(raw:String){state=repo.importSnapshot(raw)}
     fun clearSnapshot(){state=repo.clearSnapshot()}
 }
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable fun TrainwiseApp(){
     val context=LocalContext.current
     val c=remember{Controller(AppRepository(context))}
-    var screen by remember{mutableStateOf(Screen.TODAY)}
-    var menu by remember{mutableStateOf(false)}
+    var screenName by rememberSaveable{mutableStateOf(Screen.TODAY.name)}
+    var selectedWorkout by rememberSaveable{mutableStateOf<String?>(null)}
+    var returnScreen by rememberSaveable{mutableStateOf(Screen.TODAY.name)}
+    var settingsReturn by rememberSaveable{mutableStateOf(Screen.TODAY.name)}
+    val screen=Screen.valueOf(screenName)
+    val tabs=listOf(Screen.TODAY,Screen.WEEK,Screen.ANALYSIS,Screen.PROGRESS)
+    val detail=screen==Screen.ANALYSIS && selectedWorkout!=null
+    val topLevel=screen in tabs && !detail
+    fun navigate(s:Screen){screenName=s.name;selectedWorkout=null}
+    fun open(s:Screen){if(s==Screen.SETTINGS) settingsReturn=screenName;returnScreen=screenName;navigate(s)}
+    fun back(){
+        if(detail) selectedWorkout=null
+        else if(screen==Screen.SETTINGS) navigate(Screen.valueOf(settingsReturn))
+        else navigate(Screen.valueOf(returnScreen))
+    }
+    BackHandler(enabled=!topLevel){back()}
     Scaffold(
-        topBar={ TopAppBar(title={Column{Text("Trainwise",fontWeight=FontWeight.Bold);Text(screen.label,style=MaterialTheme.typography.labelSmall)}},actions={
-            Box { TextButton(onClick={menu=true}){Text("Меню")}
-                DropdownMenu(expanded=menu,onDismissRequest={menu=false}) {
-                    Screen.entries.forEach { s -> DropdownMenuItem(text={Text(s.label)},onClick={screen=s;menu=false}) }
+        containerColor=MaterialTheme.colorScheme.background,
+        topBar={
+            Surface(color=MaterialTheme.colorScheme.background){
+                Row(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min=60.dp).padding(horizontal=18.dp),
+                    verticalAlignment=Alignment.CenterVertically){
+                    if(!topLevel) IconButton(onClick={back()}){SportIcon("back",MaterialTheme.colorScheme.onSurface)}
+                    else if(screen==Screen.TODAY) SportIcon("brand",MaterialTheme.colorScheme.primary,Modifier.size(28.dp))
+                    Text(if(detail)"Тренировка" else if(screen==Screen.TODAY)"Trainwise" else screen.label,
+                        style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f).padding(start=if(screen==Screen.TODAY)8.dp else 0.dp))
+                    if(topLevel) IconButton(onClick={open(Screen.SETTINGS)}){SportIcon("settings",MaterialTheme.colorScheme.onSurface)}
                 }
             }
-        }) },
-        bottomBar={ NavigationBar { listOf(Screen.TODAY,Screen.WEEK,Screen.ANALYSIS,Screen.CHECKIN).forEach { s -> NavigationBarItem(selected=screen==s,onClick={screen=s},icon={Text(s.label.take(1))},label={Text(s.label)}) } } }
-    ){pad-> Box(Modifier.padding(pad).fillMaxSize().background(MaterialTheme.colorScheme.background)){ when(screen){
-        Screen.TODAY->TodayScreen(c.state)
-        Screen.WEEK->WeekScreen(c.state)
-        Screen.ANALYSIS->AnalysisScreen(c.state)
-        Screen.CHECKIN->CheckInScreen(c.state){c.update(c.state.copy(checkIn=it));Toast.makeText(context,"Check-in сохранён",Toast.LENGTH_SHORT).show()}
-        Screen.GOALS->GoalsScreen(c.state){c.update(it);Toast.makeText(context,"Настройки сохранены",Toast.LENGTH_SHORT).show()}
-        Screen.RACES->RacesScreen(c.state,{c.update(c.state.copy(races=c.state.races+it))},{id->c.update(c.state.copy(races=c.state.races.filterNot{it.id==id}))})
-        Screen.DATA->DataScreen(c)
-    } } }
+        },
+        bottomBar={if(topLevel) NavigationBar(containerColor=MaterialTheme.colorScheme.surface,tonalElevation=0.dp){
+            tabs.forEach { tab -> NavigationBarItem(selected=screen==tab,onClick={navigate(tab)},
+                icon={SportIcon(tab.glyph,if(screen==tab)MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)},
+                label={Text(tab.label,style=MaterialTheme.typography.labelSmall)},alwaysShowLabel=true,
+                colors=NavigationBarItemDefaults.colors(indicatorColor=MaterialTheme.colorScheme.primaryContainer,
+                    selectedTextColor=MaterialTheme.colorScheme.primary,unselectedTextColor=MaterialTheme.colorScheme.onSurfaceVariant))
+            }
+        }}
+    ){pad->Box(Modifier.padding(pad).fillMaxSize()){
+        when(screen){
+            Screen.TODAY->HomeDashboard(c.state,{open(Screen.CHECKIN)},{navigate(Screen.WEEK)},{open(Screen.DATA)},{id->navigate(Screen.ANALYSIS);selectedWorkout=id})
+            Screen.WEEK->PlanDashboard(c.state,{open(Screen.GOALS)},{open(Screen.RACES)})
+            Screen.ANALYSIS->ActivityDashboard(c.state,selectedWorkout,{selectedWorkout=it},{open(Screen.DATA)})
+            Screen.PROGRESS->ProgressDashboard(c.state,{open(Screen.DATA)})
+            Screen.SETTINGS->SettingsDashboard(c.state,{open(Screen.DATA)},{open(Screen.GOALS)},{open(Screen.RACES)})
+            Screen.CHECKIN->CheckInScreen(c.state){c.update(c.state.copy(checkIn=it));navigate(Screen.valueOf(returnScreen));Toast.makeText(context,"Check-in сохранён",Toast.LENGTH_SHORT).show()}
+            Screen.GOALS->GoalsScreen(c.state){c.update(it);Toast.makeText(context,"Настройки сохранены",Toast.LENGTH_SHORT).show()}
+            Screen.RACES->RacesScreen(c.state,{c.update(c.state.copy(races=c.state.races+it))},{id->c.update(c.state.copy(races=c.state.races.filterNot{it.id==id}))})
+            Screen.DATA->DataScreen(c)
+        }
+    }}
 }
-@Composable private fun CardBox(title:String,content:@Composable ColumnScope.()->Unit){ Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=Color.White)){Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){Text(title,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleMedium);content()}} }
-@Composable private fun Metric(label:String,value:String){Column{Text(label,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant);Text(value,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleLarge)}}
-@Composable private fun TodayScreen(s:AppState){
-    val plan=Planner.plan(s); val score=Planner.recoveryScore(s); val day=s.daily.lastOrNull(); val today=plan.find{it.date==LocalDate.now()}?:plan.first()
-    LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-        item{CardBox("Ориентировочная готовность"){Text(score?.let{"$it / 100"} ?: "Нет данных",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold);Text(if(score==null)"План предварительный: нет полных свежих данных. Проверь самочувствие." else if(score>=75)"Восстановление достаточное. Не добавляем интенсивность." else if(score>=55)"Оставляем лёгкую работу." else "Сократить объём или отдых.")}}
-        item{CardBox("Сегодня по плану"){Text(today.title,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);Text(today.durationLabel+" · "+today.intensity);Text(today.purpose)}}
-        item{CardBox("Восстановление"){Text(day?.let{"Garmin · ${it.date}" + if(it.partial)" · неполный день" else ""} ?: "Нет импортированных данных",style=MaterialTheme.typography.labelMedium)
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Metric("HRV",day?.hrv?.let{"$it мс"} ?: "—");Metric("Пульс покоя",day?.restingHr?.toString() ?: "—")}
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Metric("Сон",day?.sleepSeconds?.let{String.format(Locale.US,"%.1f ч",it/3600.0)} ?: "—");Metric("Body Battery max",day?.bodyBatteryHigh?.toString() ?: "—")}
-            day?.bodyBatterySample?.let{Text("Последнее измерение: $it · ${day.bodyBatterySampleLocal ?: "время не указано"}")}
-            Text("Источник: Garmin. Импортированный снимок, не live-синхронизация.",style=MaterialTheme.typography.bodySmall)}}
-    }
-}
-@Composable private fun WeekScreen(s:AppState){
-    val plan=Planner.plan(s); val km=Planner.weeklyKmRange(s,plan); val minutes=plan.filter{it.type.startsWith("Бег")}.sumOf{it.minutes}
-    val actual=s.workouts.filter{it.date>=plan.first().date.toString() && it.date<=plan.last().date.toString()}
-    val actualKm=actual.filter{it.type=="run"}.sumOf{it.distanceKm ?: 0.0}
-    LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
-        item{CardBox("Неделя"){Text("Объём ${s.trainingBlock.weeklyVolumePct}% · минимум бега ${s.trainingBlock.minRunMinutes} мин");Text("≈ ${km.third} км (${km.first}–${km.second}) · ${(minutes/60.0*10).roundToInt()/10.0} ч");if(Planner.recoveryScore(s)==null)Text("Предварительный план без данных восстановления.")}}
-        if(s.snapshotDate!=null)item{CardBox("Фактически выполнено · Garmin"){Text(String.format(Locale.US,"%.2f км бега · %d тренировок",actualKm,actual.size));Text("Данные до ${s.snapshotDate}",style=MaterialTheme.typography.labelSmall)}}
-        items(plan){p->CardBox("${p.date.dayOfWeek.name.lowercase().replaceFirstChar{it.uppercase()}} · ${p.date.dayOfMonth}.${p.date.monthValue}"){Text(p.title,fontWeight=FontWeight.Bold);Text(p.durationLabel+" · "+p.intensity);Text(p.purpose,style=MaterialTheme.typography.bodySmall);actual.filter{it.date==p.date.toString()}.forEach{w->Text("Факт · ${w.title} · ${w.minutes.roundToInt()} мин",color=MaterialTheme.colorScheme.secondary,style=MaterialTheme.typography.bodySmall)}}}
-    }
+@Composable private fun CardBox(title:String,content:@Composable ColumnScope.()->Unit){
+    Panel { Text(title,style=MaterialTheme.typography.titleLarge);content() }
 }
 @Composable private fun CheckInScreen(s:AppState,onSave:(CheckIn)->Unit){
     var fatigue by remember(s.checkIn){mutableFloatStateOf(s.checkIn.fatigue.toFloat())};var legs by remember(s.checkIn){mutableFloatStateOf(s.checkIn.legs.toFloat())};var pain by remember(s.checkIn){mutableFloatStateOf(s.checkIn.pain.toFloat())};var mot by remember(s.checkIn){mutableFloatStateOf(s.checkIn.motivation.toFloat())};var note by remember(s.checkIn){mutableStateOf(s.checkIn.note)}
@@ -101,26 +117,6 @@ private class Controller(private val repo:AppRepository){
     LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
         item{CardBox("Добавить забег"){OutlinedTextField(name,{name=it},label={Text("Название")},modifier=Modifier.fillMaxWidth());OutlinedTextField(date,{date=it},label={Text("Дата YYYY-MM-DD")},modifier=Modifier.fillMaxWidth());OutlinedTextField(dist,{dist=it},label={Text("Дистанция, км")},modifier=Modifier.fillMaxWidth());Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf("A","B","C").forEach{p->FilterChip(selected=priority==p,onClick={priority=p},label={Text(p)})}};Button(enabled=name.isNotBlank()&&runCatching{LocalDate.parse(date)}.isSuccess&&(dist.toDoubleOrNull()?:0.0)>0,onClick={onAdd(Race(UUID.randomUUID().toString(),name,date,dist,"road",priority));name="";date="";dist=""}){Text("Добавить")}}}
         items(s.races.sortedBy{it.date}){r->CardBox(r.name){Text("${r.date} · ${r.distance} км · приоритет ${r.priority}");if(r.target.isNotBlank())Text(r.target,style=MaterialTheme.typography.bodySmall);TextButton(onClick={onDelete(r.id)}){Text("Удалить")}}}
-    }
-}
-@Composable private fun AnalysisScreen(s:AppState){
-    if(s.workouts.isEmpty()){
-        Column(Modifier.padding(16.dp)){CardBox("Анализ тренировки"){Text("Нет импортированных тренировок. Garmin-синхронизация ещё не реализована.")}}
-        return
-    }
-    var selected by remember(s.workouts){mutableStateOf(s.workouts.first().id)};val w=s.workouts.find{it.id==selected}?:s.workouts.first();val a=WorkoutAnalyzer.analyze(w)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-        Text("Анализ тренировки",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            s.workouts.forEach{x->FilterChip(selected=x.id==selected,onClick={selected=x.id},label={Text("${x.date.takeLast(5)} · ${x.title}")})}
-        }
-        CardBox(w.title){Text("${w.date} · Garmin ${w.device}",style=MaterialTheme.typography.labelMedium);Text(a.verdict,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){w.distanceKm?.let{Metric("Дистанция","$it км")};Metric("Длительность","${w.minutes.roundToInt()} мин")};w.avgPace?.let{Text("Темп $it")};if(w.avgHr!=null)Text("Пульс ${w.avgHr} / ${w.maxHr ?: "—"}")}
-        w.detailNote?.let{CardBox("Источник метрик"){Text(it)}}
-        CardBox("Что хорошо"){a.good.forEach{Text("• $it")}}
-        CardBox("Что поправить"){a.fix.forEach{Text("• $it")}}
-        CardBox("Следующая похожая тренировка"){a.next.forEach{Text("• $it")}}
-        CardBox("Реакция на следующий день"){Text(a.reaction);Text("Сравнение с днём тренировки; не доказательство причинной связи.",style=MaterialTheme.typography.bodySmall)}
-        CardBox("Метрики Garmin"){Text("Training Effect: ${w.trainingEffect ?: "—"} · RPE: ${w.rpe ?: "—"}");Text("Нагрузка: ${w.trainingLoad?.let{String.format(Locale.US,"%.1f",it)} ?: "—"}");Text("Дрейф: ${w.hrDriftPct ?: "—"} · каденс: ${w.cadenceSpm ?: "—"}");Text("Insights derived in part from Garmin device-sourced data.",style=MaterialTheme.typography.labelSmall)}
     }
 }
 @Composable private fun DataScreen(c:Controller){
@@ -160,6 +156,6 @@ private class Controller(private val repo:AppRepository){
             if(status.isNotBlank())Text(status)
             if(c.state.snapshotDate!=null)Text("Insights derived in part from Garmin device-sourced data.",style=MaterialTheme.typography.labelSmall)
         }
-        CardBox("Версия"){Text("Trainwise Android 0.16.0");Text("Kotlin + Jetpack Compose")}
+        CardBox("Версия"){Text("Trainwise Android 0.17.0");Text("Clean Athletic · светлая и тёмная темы")}
     }
 }
